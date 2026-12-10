@@ -6,15 +6,21 @@ import { desk } from "./copydesk.js";
 import { correctionDesk } from "./errata.js";
 import { compareExhibits, issueExhibit, verifyExhibit } from "./exhibit-record.js";
 import { exhibition } from "./exhibition.js";
+import { issueLayerCheck, layerCheck, verifyLayerCheck } from "./layer-check.js";
+import { traceLayer } from "./layer-trace.js";
 import { checkPages } from "./page-proof.js";
 import { identifier } from "./catalogue.js";
 import { minute } from "./edition.js";
 
-const catalogue = ["manifest", "catalogue", "width"];
+const catalogue = ["manifest", "catalogue", "layers", "width"];
 const commands: Record<string, string[]> = {
   "issue-exhibit": ["report", "proofs", "assets", "plan", "cutoff", "output"],
   "verify-exhibit": ["report", "proofs", "assets", "plan", "exhibit"],
   "compare-exhibits": ["before", "after"],
+  "layer-check": ["report", "layers", "sheet", "width"],
+  "issue-layer-check": ["report", "layers", "sheet", "width", "output"],
+  "verify-layer-check": ["report", "layers", "sheet", "width", "check"],
+  "trace-layer": ["report", "manifest", "reference"],
   errata: ["report", "manifest", "notices", "cutoff"], exhibit: ["report", "proofs", "assets", "plan", "cutoff"],
   "check-pages": ["report", "proofs", "cutoff"], desk: ["report", "article"], explain: ["before", "after"],
   bundle: ["report", "assets", "budget", "output"], "verify-bundle": ["report", "assets", "bundle"],
@@ -49,9 +55,18 @@ async function main(argv: string[]) {
     if (command === "issue-exhibit") return issueExhibit(inputs, cutoff, get("output"));
     return exhibition(inputs.report, inputs.proofs, inputs.assets, inputs.plan, cutoff);
   }
+  if (command === "trace-layer") return traceLayer({ report: get("report"), manifest: get("manifest"),
+    reference: get("reference") });
   if (command === "errata") return correctionDesk(get("report"), get("manifest"),
     get("notices"), minute(get("cutoff"), "cutoff"));
   if (command === "check-pages") return checkPages(get("report"), get("proofs"), minute(get("cutoff"), "cutoff"));
+  if (["layer-check", "issue-layer-check", "verify-layer-check"].includes(command)) {
+    const input = { report: get("report"), layers: get("layers"), sheet: get("sheet"),
+      width: minute(parsed.values.width ?? "4096", "width") };
+    if (command === "issue-layer-check") return issueLayerCheck(input, get("output"));
+    if (command === "verify-layer-check") return verifyLayerCheck(input, get("check"));
+    return layerCheck(input);
+  }
   if (command === "bundle") {
     const limit = minute(get("budget"), "byte budget");
     return parsed.values.output
@@ -64,7 +79,8 @@ async function main(argv: string[]) {
   if (command === "compare") return compare(get("before"), get("after"));
   if (command === "trace") return trace(get("report"), get("manifest"), identifier(get("article"), "article"));
   const source = { manifest: get("manifest"), catalogue: get("catalogue"),
-    width: minute(parsed.values.width ?? "4096", "width") };
+    width: minute(parsed.values.width ?? "4096", "width"),
+    ...(parsed.values.layers === undefined ? {} : { layers: parsed.values.layers }) };
   if (command === "verify") return verify(source, get("report"));
   const cutoff = minute(get("cutoff"), "cutoff");
   if (command === "preview") return preview(source, cutoff);

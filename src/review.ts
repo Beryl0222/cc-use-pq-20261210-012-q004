@@ -1,5 +1,6 @@
 import { coverage, order, type Medium, type Window } from "./catalogue.js";
-import type { Citation } from "./edition.js";
+import type { Citation, Side } from "./edition.js";
+import type { ReferenceFinding } from "./layers.js";
 import type { SourceEdition } from "./receipts.js";
 
 interface Selection {
@@ -47,6 +48,10 @@ interface Finding {
   review: Selection[];
   selected?: string;
   quoted?: string;
+  place?: string;
+  side?: Side;
+  region?: string;
+  reference?: ReferenceFinding;
 }
 
 export function review(source: SourceEdition, media: ReadonlyMap<string, Medium>, cutoff: number) {
@@ -65,7 +70,9 @@ export function review(source: SourceEdition, media: ReadonlyMap<string, Medium>
   for (const cite of article.citations) {
     const p = passages.get(cite.passage);
     const base = { passage: cite.passage, from: cite.from, to: cite.to, start: cite.start, stop: cite.stop,
-      location: { begin: cite.begin, end: cite.end }, review: [] as Selection[] };
+      location: { begin: cite.begin, end: cite.end }, review: [] as Selection[],
+      ...(cite.place === undefined ? {} : { place: cite.place, side: cite.side!,
+        ...(cite.region === undefined ? {} : { region: cite.region }) }) };
     if (!p) {
       outcomes.push({ ...base, status: "bad_passage" });
       continue;

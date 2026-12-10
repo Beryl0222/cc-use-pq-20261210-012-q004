@@ -4,11 +4,11 @@
 
 ## 输入
 
-- 来件清单的 sources 记录唯一 id 和清单目录内相对路径 file。
+- 来件清单的 sources 记录唯一 id、清单目录内相对路径 file。可选图层清单 layers 以同样格式登记一份层叠对照资料。
 - 来件使用 UTF-8。条目标签 article 有 id、revision、received 和 publisher。后续版的 previous 填前版从开标签到闭标签的原始字节 SHA-256。结构错误退回对应文件，其它清单文件仍可受理。
 - 段落标签 passage 有 id 和 lang，只含文本，支持 amp、lt、gt、quot、apos 五种预定义实体。
-- 自闭合 cite 声明 passage、半开文字坐标 from 和 to、首选 media、可选 alternate，以及半开媒体时间 start 和 stop。文字坐标按 Unicode 码点计数。来件原始范围按字节计数。
-- 素材目录含 book、ownership 和 media。素材登记 id、languages、duration、received、可选 withdrawn 及可用区间 available。窗口允许合并相邻区间。引文需同语种且全程可用。文字声明相互重叠时暂停争议引文。重复来件与冲突正文分别登记。
+- 自闭合 cite 声明 passage、半开文字坐标 from 和 to、首选 media、可选 alternate，以及半开媒体时间 start 和 stop。文字坐标按 Unicode 码点计数。来件原始范围按字节计数。可选 place、side（north/south/east/west）与 region 标明正文引用的巷口和方位。
+- 素材目录含 book、ownership 和 media。素材登记 id、languages、duration、received、可选 withdrawn 及可用区间 available。窗口允许合并相邻区间。引文需同语种且全程可用。文字声明相互重叠时暂停争议引文。重复来件与冲突正文分别登记。可选 maps 列出两幅底图的 id。
 
 ## 使用
 
@@ -17,6 +17,14 @@
 desk 列出编辑待办和可用引文。bundle 按实际需用素材的 ID 核对文件和可交付容量。同一份素材只占用一次预算。资产清单 assets 每项含 id、file、字节 length、SHA-256 hash。verify-bundle 以同一签发稿和资产清单重算分发清单。
 
 npm test 执行全部测试。npm run acceptance 取合成来件签发两个期次，复验素材选择及原件。
+
+## 图层对照
+
+图层清单的每份资料是 atlas 标记的叠层说明：atlas 有 map 和 region，scope 列出实际核对过的 sides，anchor 给出该区域内可辨认的巷口（place）、方位 side 与网格 x、y。同一底图、同一 region 的 scope 与 anchor 才互相成证；相邻区域、另一幅底图或尚未送完的资料都不能替这处巷口作保。扫描分块方式不影响结果，区块与标注各自保留原始字节指纹。
+
+preview 与 issue 可带 --layers。带方位和 region 的正文引用会在结果里附 reference：两幅底图都在可确认覆盖内定位到同一巷口时才 confirmed，两图才共同采用；否则引用留待核，不进 desk 的排版清单。layer-check 以同一签发稿、图层清单和对照表复算引用能否在两幅图上可靠找到，issue-layer-check 与 verify-layer-check 保存和复算该结论。
+
+check-pages 对含图层定位的引文还核对打样所记的图层原件：map、source、区块 checksum 与标注 mark 及网格 x、y 都必须与签发时采纳的原件一致。拿错图层即使印着相同坐标数字也判为 wrong_layer。
 
 ## 排版与巡展
 

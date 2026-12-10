@@ -4,6 +4,14 @@ import { splitReport } from "./copydesk.js";
 import { jsonInput } from "./inputs.js";
 
 type Placement = ReturnType<typeof splitReport>["placements"][number];
+interface LayerStamp {
+  map: string;
+  source: string;
+  checksum: string;
+  mark: string;
+  x: number;
+  y: number;
+}
 interface Proof {
   article: string;
   revision: number;
@@ -14,10 +22,23 @@ interface Proof {
   panel: string;
   medium: string;
   checkedAt: number;
+  layer?: LayerStamp;
+}
+
+function readLayer(raw: unknown): LayerStamp {
+  const item = fields(raw, ["map", "source", "checksum", "mark", "x", "y"], "proof layer");
+  const digest = (value: unknown, name: string) => {
+    if (typeof value !== "string" || !/^[a-f0-9]{64}$/.test(value)) throw new Error("invalid " + name);
+    return value;
+  };
+  return { map: identifier(item.map, "proof map"), source: identifier(item.source, "layer source"),
+    checksum: digest(item.checksum, "layer block digest"), mark: digest(item.mark, "layer annotation digest"),
+    x: integer(item.x, "proof column", 0, 1_000_000), y: integer(item.y, "proof row", 0, 1_000_000) };
 }
 
 function readProof(raw: unknown): Proof {
-  const fieldsOfProof = ["article", "revision", "passage", "from", "to", "page", "panel", "medium", "checkedAt"];
+  const fieldsOfProof = ["article", "revision", "passage", "from", "to", "page", "panel", "medium",
+    "checkedAt", "layer"];
   const item = fields(raw, fieldsOfProof, "page proof");
   const from = integer(item.from, "start");
   return {
@@ -25,6 +46,7 @@ function readProof(raw: unknown): Proof {
     passage: identifier(item.passage, "passage"), from, to: integer(item.to, "end", from + 1),
     page: integer(item.page, "page", 1, 50_000), panel: identifier(item.panel, "panel"),
     medium: identifier(item.medium, "confirmed medium"), checkedAt: integer(item.checkedAt, "proof minute"),
+    ...(item.layer === undefined ? {} : { layer: readLayer(item.layer) }),
   };
 }
 
@@ -50,15 +72,40 @@ async function packet(path: string) {
 }
 
 type Assessment = "verified" | "unknown_citation" | "before_signoff" | "out_of_date" |
-  "wrong_medium" | "competing_positions" | "panel_reused";
+  "wrong_medium" | "wrong_layer" | "missing_layer" | "competing_positions" | "panel_reused";
 interface Outcome {
   code: Assessment;
   proof: Proof;
 }
 
+function layerStamp(stamp: LayerStamp) {
+  return [stamp.map, stamp.source, stamp.checksum, stamp.mark, stamp.x, stamp.y].join("/");
+}
+
 function same(a: Proof, b: Proof) {
   return a.revision === b.revision && a.medium === b.medium &&
-    a.page === b.page && a.panel === b.panel;
+    a.page === b.page && a.panel === b.panel &&
+    (a.layer === undefined ? b.layer === undefined : b.layer !== undefined
+      && layerStamp(a.layer) === layerStamp(b.layer));
+}
+
+function confirmsLayer(proof: Proof, target: Placement): Assessment | undefined {
+  const reference = target.reference;
+  if (!reference) return undefined;
+  const stamp = proof.layer;
+  if (!stamp) return "missing_layer";
+  // The physical page legend and grid are checked against the very originals
+  // adopted at this signoff: the base map, the whole atlas block and the
+  // original annotation bytes.  A proof that took the wrong layer is rejected
+  // even when the wrong sheet happens to print the same coordinate numbers.
+  const anchors = reference.maps.flatMap(row => row.anchor === undefined ? [] : [{
+    map: row.map, source: row.anchor.source, checksum: row.anchor.checksum,
+    mark: row.anchor.mark, x: row.anchor.x, y: row.anchor.y,
+  }]);
+  const match = anchors.some(row => row.map === stamp.map && row.source === stamp.source
+    && row.checksum === stamp.checksum && row.mark === stamp.mark
+    && row.x === stamp.x && row.y === stamp.y);
+  return match ? undefined : "wrong_layer";
 }
 
 function initial(proof: Proof, target: Placement | undefined, issued: number): Assessment {
@@ -66,7 +113,7 @@ function initial(proof: Proof, target: Placement | undefined, issued: number): A
   if (proof.checkedAt < issued) return "before_signoff";
   if (target.revision !== proof.revision) return "out_of_date";
   if (target.medium !== proof.medium) return "wrong_medium";
-  return "verified";
+  return confirmsLayer(proof, target) ?? "verified";
 }
 
 function grouped<T>(input: T[], key: (row: T) => string) {

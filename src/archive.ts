@@ -4,6 +4,7 @@ import { dirname, basename, join } from "node:path";
 import { fields, identifier, integer, order, readRules } from "./catalogue.js";
 import { reconstruct } from "./history.js";
 import { collectSources, jsonInput, readBounded, sourceFiles } from "./inputs.js";
+import { collectLayers, layerCatalogue, layerSummary, resolveReferences } from "./layers.js";
 import { sha } from "./receipts.js";
 import { review } from "./review.js";
 
@@ -11,6 +12,8 @@ export interface Inputs {
   manifest: string;
   catalogue: string;
   width: number;
+  /** optional layer inventory; when absent no map reference is confirmed */
+  layers?: string;
 }
 
 function canonical(value: unknown): string {
@@ -22,6 +25,19 @@ function canonical(value: unknown): string {
 
 export const digest = (value: unknown) => sha(canonical(value));
 
+function mapDemands(articles: ReturnType<typeof review>[]) {
+  const demands = new Map<string, { place: string; side: "north" | "south" | "east" | "west"; region?: string }>();
+  for (const article of articles) {
+    for (const finding of article.outcomes) {
+      if (!finding.place) continue;
+      demands.set(finding.place + "\u0000" + finding.side + "\u0000" + (finding.region ?? ""),
+        { place: finding.place, side: finding.side!,
+          ...(finding.region === undefined ? {} : { region: finding.region }) });
+    }
+  }
+  return [...demands.values()];
+}
+
 export async function preview(input: Inputs, cutoff: number) {
   integer(cutoff, "cutoff");
   const rules = readRules(await jsonInput(input.catalogue));
@@ -29,6 +45,16 @@ export async function preview(input: Inputs, cutoff: number) {
   const material = reconstruct(sources, rules.ownership, cutoff);
   const media = new Map(rules.media.map(row => [row.id, row]));
   const articles = material.editions.map(item => review(item, media, cutoff));
+  const layers = input.layers ? await collectLayers(input.layers, input.width) : [];
+  const maps = layerCatalogue(rules.maps, layers);
+  const references = resolveReferences(mapDemands(articles), maps, layers);
+  for (const article of articles) {
+    for (const finding of article.outcomes) {
+      if (!finding.place) continue;
+      finding.reference = references.get(finding.place + "\u0000" + finding.side + "\u0000"
+        + (finding.region ?? ""))!;
+    }
+  }
   return {
     schema: "gazette-review/1",
     book: rules.book,
@@ -36,6 +62,8 @@ export async function preview(input: Inputs, cutoff: number) {
     catalogue: digest(rules),
     sources: sources.map(({ editions: _editions, ...rest }) => rest),
     receipts: material.decisions,
+    layers: layerSummary(layers),
+    maps,
     articles,
   };
 }
@@ -68,9 +96,12 @@ export async function issue(input: Inputs, cutoff: number, destination: string) 
 export async function readReport(file: string) {
   const decoded = fields(await jsonInput(file, 32 * 1024 * 1024), ["checksum", "report"], "archive");
   if (decoded.checksum !== digest(decoded.report)) throw new Error("archive checksum mismatch");
-  const report = fields(decoded.report, ["schema", "book", "cutoff", "catalogue", "sources", "receipts", "articles"], "report");
+  const report = fields(decoded.report, ["schema", "book", "cutoff", "catalogue", "sources", "receipts",
+    "articles", "layers", "maps"], "report");
   if (report.schema !== "gazette-review/1" || !Array.isArray(report.sources) || !Array.isArray(report.articles)
-      || !Array.isArray(report.receipts)) throw new Error("invalid report content");
+      || !Array.isArray(report.receipts) || !Array.isArray(report.layers) || !Array.isArray(report.maps)) {
+    throw new Error("invalid report content");
+  }
   identifier(report.book, "book");
   integer(report.cutoff, "cutoff");
   return { checksum: decoded.checksum as string, report: report as unknown as Report };

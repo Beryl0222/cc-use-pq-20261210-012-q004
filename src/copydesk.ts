@@ -1,5 +1,6 @@
 import { readReport, digest, type Report } from "./archive.js";
 import { order } from "./catalogue.js";
+import type { ReferenceFinding } from "./layers.js";
 
 interface Coordinate {
   article: string;
@@ -13,11 +14,13 @@ interface Publication extends Coordinate {
   start: number;
   stop: number;
   excerpt: string;
+  reference?: ReferenceFinding;
 }
 interface Work extends Coordinate {
   revision: number;
   reason: string;
   attempted: { id: string; status: string }[];
+  reference?: ReferenceFinding;
 }
 
 export function splitReport(report: Report) {
@@ -27,10 +30,19 @@ export function splitReport(report: Report) {
     for (const finding of article.outcomes) {
       const base = { article: article.article, revision: article.revision, passage: finding.passage,
         from: finding.from, to: finding.to };
+      // A map reference is only adopted jointly once both base maps confirm
+      // the same location from within their coverage; until then the text
+      // waits in the editing queue instead of being placed.
+      if (finding.reference && !finding.reference.confirmed) {
+        queue.push({ ...base, reason: "map_reference_unconfirmed", attempted: finding.review.map(row => ({
+          id: row.id, status: row.status })), reference: finding.reference });
+        continue;
+      }
       if (finding.status === "approved" || finding.status === "alternate") {
         if (!finding.selected || finding.quoted === undefined) throw new Error("incomplete approved position");
         placements.push({ ...base, medium: finding.selected, start: finding.start,
-          stop: finding.stop, excerpt: finding.quoted });
+          stop: finding.stop, excerpt: finding.quoted,
+          ...(finding.reference === undefined ? {} : { reference: finding.reference }) });
       } else queue.push({ ...base, reason: finding.status,
         attempted: finding.review.map(row => ({ id: row.id, status: row.status })) });
     }

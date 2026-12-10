@@ -5,6 +5,14 @@ export interface Passage extends Position {
   readonly language: string;
   readonly text: string;
 }
+export type Side = "north" | "south" | "east" | "west";
+const sides = new Set<string>(["north", "south", "east", "west"]);
+
+export function direction(value: unknown, field: string): Side {
+  if (typeof value !== "string" || !sides.has(value)) throw new Error("invalid " + field);
+  return value as Side;
+}
+
 export interface Citation extends Position {
   readonly passage: string;
   readonly from: number;
@@ -13,6 +21,9 @@ export interface Citation extends Position {
   readonly start: number;
   readonly stop: number;
   readonly alternate?: string;
+  readonly place?: string;
+  readonly side?: Side;
+  readonly region?: string;
 }
 
 export interface Edition extends Position {
@@ -65,15 +76,19 @@ function openPassage(mark: Extract<Mark, { attributes: unknown }>): Passage {
 }
 
 function readCitation(mark: Extract<Mark, { attributes: unknown }>): Citation {
-  const a = attributes(mark, ["passage", "from", "to", "media", "start", "stop", "alternate"]);
+  const a = attributes(mark, ["passage", "from", "to", "media", "start", "stop", "alternate", "place", "side", "region"]);
   const from = minute(a.from, "text lower bound");
   const to = minute(a.to, "text upper bound");
   const start = minute(a.start, "media start");
   const stop = minute(a.stop, "media stop");
   if (from >= to || start >= stop) throw new Error("empty citation window");
+  if ((a.place === undefined) !== (a.side === undefined)) throw new Error("map reference needs place and side");
+  if (a.region !== undefined && a.place === undefined) throw new Error("map region needs a place");
   return { passage: key(a.passage, "passage"), from, to, medium: key(a.media, "media"),
     start, stop, begin: mark.begin, end: mark.end,
-    ...(a.alternate === undefined ? {} : { alternate: key(a.alternate, "alternate media") }) };
+    ...(a.alternate === undefined ? {} : { alternate: key(a.alternate, "alternate media") }),
+    ...(a.place === undefined ? {} : { place: key(a.place, "map place"), side: direction(a.side, "map side"),
+      ...(a.region === undefined ? {} : { region: key(a.region, "map region") }) }) };
 }
 
 export class EditionReader {
